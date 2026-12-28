@@ -105,14 +105,17 @@ export async function unpack(s) {
 
 // ---- rounds
 export const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-export const usable = (mode, all) => mode === 'spell' ? all.filter(w => canSpell(w.t)) : all;
-/** Wrong options never share the word or the explanation with the right one, or with each other. */
+/** Words the player switched off carry x: true. They are never asked about. */
+export const active = all => all.filter(w => !w.x);
+export const usable = (mode, all) => active(all).filter(w => mode !== 'spell' || canSpell(w.t));
+/** Wrong options never share the word or the explanation with the right one, or with each other.
+ *  Switched-off words only fill in when there are too few active ones, so a tiny set still gets four choices. */
 export function options(w, all) {
   const out = [w];
-  for (const o of shuffle(all)) { if (out.length === 4) break; if (out.every(x => plain(x.t) !== plain(o.t) && x.m.trim() !== o.m.trim())) out.push(o); }
+  for (const o of [...shuffle(active(all)), ...shuffle(all.filter(w => w.x))]) { if (out.length === 4) break; if (out.every(x => plain(x.t) !== plain(o.t) && x.m.trim() !== o.m.trim())) out.push(o); }
   return shuffle(out);
 }
-export const canStart = (mode, all) => usable(mode, all).length > 0 && (mode === 'cards' || mode === 'spell' || all.some(w => options(w, all).length >= 2));
+export const canStart = (mode, all) => usable(mode, all).length > 0 && (mode === 'cards' || mode === 'spell' || active(all).some(w => options(w, all).length >= 2));
 
 /** One practice round. A missed word returns at the end of the round, up to REPEATS times. */
 export class Round {

@@ -85,39 +85,52 @@ function begin(mode, replace = false) {
 
 const screens = {
   home() {
-    const all = db.words, now = Date.now(), due = all.filter(w => w.d <= now).length;
+    const all = db.words, on = L.active(all), now = Date.now(), due = on.filter(w => w.d <= now).length;
     const head = h('header.logo', null, shout('מילי!', '.yellow.title', 'h1'), iconBtn(db.sound ? 'sound' : 'mute', db.sound ? 'השתקת הצלילים' : 'הפעלת הצלילים', () => { db.sound = !db.sound; save(); if (db.sound) sounds.right(1); render(true); }, '.solid'));
-    const say = !all.length ? 'מוסיפים מילים ופירושים, ומתחילים לשחק.' : due === 0 ? 'סיימתם הכול להיום! בא לכם עוד סיבוב?' : due === 1 ? 'מילה אחת מחכה לכם. קטן עליכם!' : `${due} מילים מחכות לכם. מי מנצח היום?`;
-    const hero = h('.hero', null, flame(all.length && !due ? 'streak' : 'calm'), h('p.panel', null, say));
+    const say = !all.length ? 'מוסיפים מילים ופירושים, ומתחילים לשחק.' : !on.length ? 'כל המילים כבויות. מפעילים כמה ב„המילים שלי” ומתחילים.' : due === 0 ? 'סיימתם הכול להיום! בא לכם עוד סיבוב?' : due === 1 ? 'מילה אחת מחכה לכם. קטן עליכם!' : `${due} מילים מחכות לכם. מי מנצח היום?`;
+    const hero = h('.hero', null, flame(on.length && !due ? 'streak' : 'calm'), h('p.panel', null, say));
     const warn = unsaved && h('p.panel.warn', null, 'הדפדפן לא מאפשר לשמור, אז המילים ייעלמו כשסוגרים. כדאי לפתוח בחלון רגיל ולא בגלישה פרטית.');
     const foot = h('p.foot', null, 'המילים והנקודות נשמרות רק במכשיר הזה.');
     if (!all.length) return h('.scroll', null, head, hero, warn, btn('הוספת מילה', 'yellow', () => go({ name: 'edit' }), { icon: 'add' }), btn('הוספת קובץ או רשימה', 'cyan', () => go({ name: 'import', text: '' }), { icon: 'file' }), foot);
     const known = all.filter(w => w.b >= L.KNOWN).length;
     return h('.scroll', null, head, hero, warn,
-      btn('יאללה, משחקים!', 'yellow', () => { const m = Object.keys(MODES).filter(x => L.canStart(x, all)); begin(m[Math.floor(Math.random() * m.length)]); }, { icon: 'play', cls: '.big' }), levelPanel(),
-      h('.grid', null, Object.entries(MODES).map(([m, [t, sub]]) => { const ok = L.canStart(m, all); return h(`button.mode.m-${m}`, { onclick: () => begin(m), disabled: !ok }, picture(m), h('b', null, t), h('span', null, ok ? sub : m === 'spell' ? 'צריך מילה באותיות עבריות' : 'צריך לפחות 2 מילים')); })),
-      h('button.btn.paper.mine', { onclick: () => go({ name: 'words', find: '' }) }, h('span.grow', null, h('b', null, 'המילים שלי'), h('small', null, `${known} מתוך ${count(all.length)} כבר ידועות היטב`)), icon('pencil')), foot);
+      btn('יאללה, משחקים!', 'yellow', () => { const m = Object.keys(MODES).filter(x => L.canStart(x, all)); begin(m[Math.floor(Math.random() * m.length)]); }, { icon: 'play', cls: '.big', off: !on.length }), levelPanel(),
+      h('.grid', null, Object.entries(MODES).map(([m, [t, sub]]) => { const ok = L.canStart(m, all); return h(`button.mode.m-${m}`, { onclick: () => begin(m), disabled: !ok }, picture(m), h('b', null, t), h('span', null, ok ? sub : !on.length ? 'אין מילים פעילות' : m === 'spell' ? 'צריך מילה באותיות עבריות' : 'צריך לפחות 2 מילים')); })),
+      h('button.btn.paper.mine', { onclick: () => go({ name: 'words', find: '' }) }, h('span.grow', null, h('b', null, 'המילים שלי'), h('small', null, `${known} מתוך ${count(all.length)} כבר ידועות היטב`), on.length < all.length && h('small', null, `${on.length === 1 ? 'מילה אחת פעילה' : `${on.length} פעילות`} לתרגול`)), icon('pencil')), foot);
   },
 
   words(s) {
-    const list = h('.list'), fill = () => {
-      const q = L.plain(s.find), shown = q ? db.words.filter(w => L.plain(w.t).includes(q) || L.plain(w.m).includes(q)) : db.words;
-      list.replaceChildren(...(shown.length ? shown.map(w => h('button.panel.word', { onclick: () => go({ name: 'edit', word: w }) }, h('span.grow', null, h('b', null, w.t), h('span', null, w.m)),
-        h('span.strength', { role: 'img', 'aria-label': `רמת ידיעה ${w.b} מתוך ${L.TOP}` }, Array.from({ length: L.TOP }, (_, i) => h(i < w.b ? 'i.on' : 'i'))))) : [h('p', null, db.words.length ? 'לא נמצאה מילה כזאת.' : 'עוד אין כאן מילים.')]));
+    const list = h('.list'), sum = h('b', { role: 'status' });
+    const total = () => { const n = L.active(db.words).length; sum.textContent = `פעילות: ${n} מתוך ${db.words.length}`; };
+    const all = on => { for (const w of db.words) if (on) delete w.x; else w.x = true; save(); total(); fill(); };
+    const onOff = w => {
+      const b = h('button.switch', { role: 'switch', 'aria-checked': String(!w.x), 'aria-label': `תרגול המילה ${w.t}`, onclick: () => {
+        // Looked up again: another tab may have replaced the list.
+        const x = db.words.find(z => z.i === w.i); if (!x) return;
+        if (x.x) delete x.x; else x.x = true;
+        save(); total(); b.setAttribute('aria-checked', String(!x.x)); b.parentElement.classList.toggle('off', !!x.x);
+      } }, h('i')); return b;
     };
-    fill();
+    const fill = () => {
+      const q = L.plain(s.find), shown = q ? db.words.filter(w => L.plain(w.t).includes(q) || L.plain(w.m).includes(q)) : db.words;
+      list.replaceChildren(...(shown.length ? shown.map(w => h(`.panel.word${w.x ? '.off' : ''}`, null, h('button.main', { onclick: () => go({ name: 'edit', word: w }) }, h('span.line', null, h('b', null, w.t),
+        h('span.strength', { role: 'img', 'aria-label': `רמת ידיעה ${w.b} מתוך ${L.TOP}` }, Array.from({ length: L.TOP }, (_, i) => h(i < w.b ? 'i.on' : 'i')))), h('span.mean', null, w.m)), onOff(w))) : [h('p', null, db.words.length ? 'לא נמצאה מילה כזאת.' : 'עוד אין כאן מילים.')]));
+    };
+    fill(); total();
+    const pick = db.words.length > 0 && h('.pick', null, sum, h('p.soft', null, 'מתרגלים רק מילים פעילות. מכבים מילים כדי להתאמן על סט קטן יותר.'), h('.row', null, btn('להפעיל הכול', 'paper', () => all(true)), btn('לכבות הכול', 'paper', () => all(false))));
     const find = db.words.length > 5 && h('input.field', { type: 'search', placeholder: 'חיפוש', 'aria-label': 'חיפוש', oninput: e => { s.find = e.target.value; fill(); } }); if (find) find.value = s.find;
-    return [topBar('המילים שלי'), h('.scroll', null, db.words.length > 0 && btn('שליחת הרשימה בקישור', 'green', () => go({ name: 'share' }), { icon: 'share' }), find, list),
+    return [topBar('המילים שלי'), h('.scroll', null, db.words.length > 0 && btn('שליחת הרשימה בקישור', 'green', () => go({ name: 'share' }), { icon: 'share' }), pick, find, list),
       h('footer.row', null, btn('הוספת מילה', 'yellow', () => go({ name: 'edit' }), { icon: 'add' }), btn('קובץ', 'cyan', () => go({ name: 'import', text: '' }), { icon: 'file' }))];
   },
 
   share() {
+    const on = L.active(db.words), part = on.length > 0 && on.length < db.words.length, send1 = part ? on : db.words;
     const note = h('p.note', { role: 'status' }), url = h('textarea.field.url', { readonly: true, rows: 3, dir: 'ltr', 'aria-label': 'הקישור', onfocus: e => e.target.select() });
     const copy = async (text, ok) => { try { await navigator.clipboard.writeText(text); note.textContent = ok; } catch { url.focus(); note.textContent = 'לא הצלחנו להעתיק. אפשר לסמן את הקישור ולהעתיק אותו.'; } };
-    const send = btn('שליחה', 'green', () => navigator.share ? navigator.share({ title: 'מילי', text: `${count(db.words.length)} לתרגול במילי:`, url: url.value }).catch(e => { if (e.name !== 'AbortError') copy(url.value, 'הקישור הועתק.'); }) : copy(url.value, 'הקישור הועתק. אפשר להדביק אותו בהודעה.'), { icon: 'share', off: true });
-    L.pack([...db.words].reverse()).then(p => { url.value = location.href.split('#')[0] + '#' + p; send.disabled = false; if (url.value.length > 8000) note.textContent = 'הרשימה ארוכה, ובחלק מהאפליקציות קישור ארוך נחתך. כדאי לבדוק אותו לפני ששולחים לכולם.'; });
-    return [topBar('שליחת הרשימה'), h('.scroll', null, h('p', null, `כל מי שיפתח את הקישור יקבל את ${db.words.length === 1 ? 'המילה' : `${db.words.length} המילים`} שלכם ויוכל להתחיל לשחק. הנקודות וההתקדמות שלכם לא נשלחות.`), send,
-      btn('העתקת הקישור', 'yellow', () => copy(url.value, 'הקישור הועתק.')), note, url, btn('העתקת הרשימה כטקסט', 'paper', () => copy(L.toText([...db.words].reverse()), 'הרשימה הועתקה. אפשר להדביק אותה גם באקסל.')))];
+    const send = btn('שליחה', 'green', () => navigator.share ? navigator.share({ title: 'מילי', text: `${count(send1.length)} לתרגול במילי:`, url: url.value }).catch(e => { if (e.name !== 'AbortError') copy(url.value, 'הקישור הועתק.'); }) : copy(url.value, 'הקישור הועתק. אפשר להדביק אותו בהודעה.'), { icon: 'share', off: true });
+    L.pack([...send1].reverse()).then(p => { url.value = location.href.split('#')[0] + '#' + p; send.disabled = false; if (url.value.length > 8000) note.textContent = 'הרשימה ארוכה, ובחלק מהאפליקציות קישור ארוך נחתך. כדאי לבדוק אותו לפני ששולחים לכולם.'; });
+    return [topBar('שליחת הרשימה'), h('.scroll', null, h('p', null, `כל מי שיפתח את הקישור יקבל את ${send1.length === 1 ? 'המילה' : `${send1.length} המילים`} ${part ? 'הפעילות' : ''} שלכם ויוכל להתחיל לשחק. הנקודות וההתקדמות שלכם לא נשלחות.`), send,
+      btn('העתקת הקישור', 'yellow', () => copy(url.value, 'הקישור הועתק.')), note, url, btn('העתקת כל הרשימה כטקסט', 'paper', () => copy(L.toText([...db.words].reverse()), 'הרשימה הועתקה. אפשר להדביק אותה גם באקסל.')))];
   },
 
   edit(s) {
