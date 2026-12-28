@@ -1,9 +1,10 @@
 import * as L from './logic.js';
+import { LEXICON } from './lexicon.js';
 import { icon, flame, star, dots, cheer, party, sounds, calm } from './fun.js';
 
 // ---- storage: everything stays in this browser
 const KEY = 'mili.v1';
-const db = Object.assign({ words: [], xp: 0, sound: true, next: 1 }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) } catch { return null } })());
+const db = Object.assign({ words: [], xp: 0, sound: true, next: 1, lex: 0 }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) } catch { return null } })());
 let unsaved = false;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); unsaved = false; } catch { unsaved = true; } };
 // Another tab changed the list: take its version instead of overwriting it later.
@@ -13,6 +14,8 @@ function add(pairs) {
   for (const [t, m] of pairs) if (!have.has(t)) { have.add(t); db.words.unshift({ i: db.next++, t, m, b: 0, d: 0 }); n++; }
   save(); if (n) navigator.storage?.persist?.().catch(() => { }); return n;
 }
+
+if (db.lex < LEXICON.length) { const groups = LEXICON.slice(db.lex); db.lex = LEXICON.length; for (const g of groups) add([...g].reverse()); }
 
 // ---- small DOM helper. Text always goes in as text, never as HTML.
 function h(tag, props, ...kids) {
@@ -59,8 +62,6 @@ function render(keep = false) {
 document.addEventListener('keydown', e => onKey?.(e));
 
 const MODES = { cards: ['כרטיסיות', 'הופכים ומגלים את הפירוש'], choice: ['מה הפירוש?', 'בוחרים פירוש למילה'], reverse: ['מה המילה?', 'בוחרים מילה לפירוש'], spell: ['איות', 'כותבים את המילה לבד'] };
-const SAMPLE = [['אדיש', 'מי שלא אכפת לו ולא מתרגש'], ['נחוש', 'החלטי, שלא מוותר על המטרה שלו'], ['ארעי', 'זמני, לא קבוע'], ['מתון', 'רגוע, לא קיצוני'], ['להסס', 'להתלבט ולא להיות בטוח מה לעשות'],
-  ['תושייה', 'היכולת למצוא פתרון חכם ומהיר במצב קשה'], ['שגרה', 'הדברים הרגילים שחוזרים על עצמם כל יום'], ['מחווה', 'מעשה קטן שמביע יחס טוב כלפי מישהו'], ['נדיר', 'שקורה או נמצא רק לעיתים רחוקות'], ['לפרגן', 'לשמוח בהצלחה של אחרים ולומר להם מילה טובה']];
 
 function picture(mode) {
   const tile = (t, c, r) => h(`.tile.${c}`, { style: { transform: `rotate(${r}deg)` } }, t);
@@ -90,8 +91,7 @@ const screens = {
     const hero = h('.hero', null, flame(all.length && !due ? 'streak' : 'calm'), h('p.panel', null, say));
     const warn = unsaved && h('p.panel.warn', null, 'הדפדפן לא מאפשר לשמור, אז המילים ייעלמו כשסוגרים. כדאי לפתוח בחלון רגיל ולא בגלישה פרטית.');
     const foot = h('p.foot', null, 'המילים והנקודות נשמרות רק במכשיר הזה.');
-    if (!all.length) return h('.scroll', null, head, hero, warn, btn('הוספת מילה', 'yellow', () => go({ name: 'edit' }), { icon: 'add' }), btn('הוספת קובץ או רשימה', 'cyan', () => go({ name: 'import', text: '' }), { icon: 'file' }),
-      btn('לנסות עם מילים לדוגמה', 'paper', () => { add(SAMPLE); render(); }), foot);
+    if (!all.length) return h('.scroll', null, head, hero, warn, btn('הוספת מילה', 'yellow', () => go({ name: 'edit' }), { icon: 'add' }), btn('הוספת קובץ או רשימה', 'cyan', () => go({ name: 'import', text: '' }), { icon: 'file' }), foot);
     const known = all.filter(w => w.b >= L.KNOWN).length;
     return h('.scroll', null, head, hero, warn,
       btn('יאללה, משחקים!', 'yellow', () => { const m = Object.keys(MODES).filter(x => L.canStart(x, all)); begin(m[Math.floor(Math.random() * m.length)]); }, { icon: 'play', cls: '.big' }), levelPanel(),
